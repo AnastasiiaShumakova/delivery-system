@@ -1,0 +1,250 @@
+services:
+  auth-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: auth_db
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - auth_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auth_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  catalog-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: catalog_db
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - catalog_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d catalog_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  order-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: order_db
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - order_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d order_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  delivery-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: delivery_db
+    ports:
+      - "127.0.0.1:5436:5432"
+    volumes:
+      - delivery_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d delivery_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  payment-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: payment_db
+    ports:
+      - "127.0.0.1:5437:5432"
+    volumes:
+      - payment_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d payment_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  auth-redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qk"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/29092"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  auth-service:
+    build:
+      context: .
+      target: auth
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/api/auth/hello"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 30s
+    environment:
+      DB_URL: jdbc:postgresql://auth-db:5432/auth_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_JWKS_URL: http://auth-service:8082/.well-known/jwks.json
+      REDIS_HOST: auth-redis
+      JWT_KEY_FILE: /app/keys/signing.jwk
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+    volumes:
+      - auth_signing_keys:/app/keys
+    depends_on:
+      auth-db:
+        condition: service_healthy
+      auth-redis:
+        condition: service_healthy
+
+  catalog-service:
+    build:
+      context: .
+      target: catalog
+    ports:
+      - "127.0.0.1:8081:8081"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/api/catalog/restaurants"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 30s
+    environment:
+      DB_URL: jdbc:postgresql://catalog-db:5432/catalog_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_JWKS_URL: http://auth-service:8082/.well-known/jwks.json
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+    depends_on:
+      catalog-db:
+        condition: service_healthy
+
+  order-service:
+    build:
+      context: .
+      target: order
+    ports:
+      - "127.0.0.1:8083:8083"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8083/api/orders/hello"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 30s
+    environment:
+      DB_URL: jdbc:postgresql://order-db:5432/order_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_JWKS_URL: http://auth-service:8082/.well-known/jwks.json
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      GRPC_CLIENT_CATALOG_SERVICE_ADDRESS: static://catalog-service:9091
+    depends_on:
+      order-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      catalog-service:
+        condition: service_healthy
+
+  delivery-service:
+    build:
+      context: .
+      target: delivery
+    ports:
+      - "127.0.0.1:8084:8084"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8084/api/delivery/hello"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 30s
+    environment:
+      DB_URL: jdbc:postgresql://delivery-db:5432/delivery_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_JWKS_URL: http://auth-service:8082/.well-known/jwks.json
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      delivery-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+  payment-service:
+    build:
+      context: .
+      target: payment
+    ports:
+      - "127.0.0.1:8085:8085"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8085/api/payments/hello"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
+      start_period: 30s
+    environment:
+      DB_URL: jdbc:postgresql://payment-db:5432/payment_db
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      JWT_JWKS_URL: http://auth-service:8082/.well-known/jwks.json
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      PAYMENT_DEMO_LIMIT: ${PAYMENT_DEMO_LIMIT:-100000}
+    depends_on:
+      payment-db:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
+volumes:
+  auth_db_data:
+  catalog_db_data:
+  order_db_data:
+  delivery_db_data:
+  payment_db_data:
+  kafka_data:
+  auth_signing_keys:

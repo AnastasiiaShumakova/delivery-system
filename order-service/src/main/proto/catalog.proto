@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_package = "org.example.grpc";
+option java_outer_classname = "CatalogProto";
+
+service CatalogService {
+  rpc GetRestaurantInfo (RestaurantRequest) returns (RestaurantResponse);
+  rpc GetMenuItemInfo (MenuItemRequest) returns (MenuItemResponse);
+}
+
+message RestaurantRequest {
+  int64 restaurant_id = 1;
+}
+
+message RestaurantResponse {
+  int64 id = 1;
+  string name = 2;
+  string address = 3;
+  bool is_active = 4;
+}
+
+message MenuItemRequest {
+  int64 menu_item_id = 1;
+}
+
+message MenuItemResponse {
+  int64 id = 1;
+  string name = 2;
+  double price = 3;
+  int64 restaurant_id = 4;
+}

@@ -1,0 +1,25 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.4.1</version>
+        <relativePath/>
+    </parent>
+    <groupId>com.example</groupId>
+    <artifactId>delivery-system</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <properties>
+        <java.version>21</java.version>
+        <maven.compiler.proc>full</maven.compiler.proc>
+    </properties>
+    <modules>
+        <module>service-support</module>
+        <module>auth-service-v3</module>
+        <module>catalog-service</module>
+        <module>order-service</module>
+        <module>delivery-service</module>
+        <module>payment-service</module>
+    </modules>
+</project>

@@ -1,0 +1,55 @@
+name: Java tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Unit tests
+            suite: unit
+            selector: "*Test,!*IntegrationTest"
+          - name: Integration tests
+            suite: integration
+            selector: "*IntegrationTest"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+
+      - name: Check Docker for Testcontainers
+        if: matrix.suite == 'integration'
+        run: docker info
+
+      - name: Run Maven tests
+        env:
+          TEST_SELECTOR: ${{ matrix.selector }}
+        run: mvn --batch-mode --no-transfer-progress test "-Dtest=$TEST_SELECTOR" -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Upload Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-${{ matrix.suite }}
+          path: '**/target/surefire-reports/'
+          if-no-files-found: warn
