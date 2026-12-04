@@ -44,7 +44,8 @@ jobs:
       - name: Run Maven tests
         env:
           TEST_SELECTOR: ${{ matrix.selector }}
-        run: mvn --batch-mode --no-transfer-progress test "-Dtest=$TEST_SELECTOR" -Dsurefire.failIfNoSpecifiedTests=false
+        # Testcontainers 1.20 uses an older Docker API by default.
+        run: mvn --batch-mode --no-transfer-progress test "-Dtest=$TEST_SELECTOR" -Dsurefire.failIfNoSpecifiedTests=false -Dapi.version=1.44
 
       - name: Upload Surefire reports
         if: always()
