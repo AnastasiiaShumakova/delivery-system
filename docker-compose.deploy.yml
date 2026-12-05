@@ -1,0 +1,21 @@
+services:
+  auth-service:
+    build: !reset null
+    image: delivery-system/auth-service:${RELEASE_TAG:?Set RELEASE_TAG}
+    pull_policy: never
+  catalog-service:
+    build: !reset null
+    image: delivery-system/catalog-service:${RELEASE_TAG:?Set RELEASE_TAG}
+    pull_policy: never
+  order-service:
+    build: !reset null
+    image: delivery-system/order-service:${RELEASE_TAG:?Set RELEASE_TAG}
+    pull_policy: never
+  delivery-service:
+    build: !reset null
+    image: delivery-system/delivery-service:${RELEASE_TAG:?Set RELEASE_TAG}
+    pull_policy: never
+  payment-service:
+    build: !reset null
+    image: delivery-system/payment-service:${RELEASE_TAG:?Set RELEASE_TAG}
+    pull_policy: never

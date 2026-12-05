@@ -4,5 +4,3 @@
 **/.git
 .keys
 .env
-auth-service
-auth-service-v2

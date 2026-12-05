@@ -1,0 +1,58 @@
+name: Build and deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery-production
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    uses: ./.github/workflows/java-tests.yml
+
+  deploy:
+    name: Build images and deploy over SSH
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: production
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build release archive
+        run: bash scripts/build-release.sh "$GITHUB_SHA" "$RUNNER_TEMP/delivery-release.tar"
+
+      - name: Transfer the archive and start Compose
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $DEPLOY_HOST =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ $DEPLOY_USER =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ $DEPLOY_PORT =~ ^[0-9]{1,5}$ ]]
+          [[ $DEPLOY_PATH =~ ^/[a-zA-Z0-9_./-]+$ ]]
+          : "${SSH_PRIVATE_KEY:?Configure the production SSH_PRIVATE_KEY secret}"
+          : "${SSH_KNOWN_HOSTS:?Configure the production SSH_KNOWN_HOSTS secret}"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          ssh -T -p "$DEPLOY_PORT" -l "$DEPLOY_USER" -i "$ssh_dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=15 \
+            "$DEPLOY_HOST" "set -eu; tmp=\$(mktemp -d); trap 'rm -rf -- \"\$tmp\"' EXIT; tar -xf - -C \"\$tmp\"; bash \"\$tmp/deploy-release.sh\" '$DEPLOY_PATH'" \
+            < "$RUNNER_TEMP/delivery-release.tar"

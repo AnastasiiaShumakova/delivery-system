@@ -3,3 +3,4 @@
 *.iml
 .env
 .keys/
+/delivery-release.tar*
