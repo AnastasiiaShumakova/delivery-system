@@ -55,3 +55,67 @@ jobs:
           name: surefire-${{ matrix.suite }}
           path: '**/target/surefire-reports/'
           if-no-files-found: warn
+
+
+  deploy-smoke:
+    name: Deployment smoke test
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SMOKE_PROJECT: delivery-deploy-test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build and unpack release
+        shell: bash
+        run: |
+          release="$RUNNER_TEMP/deploy-smoke"
+          mkdir -p "$release/bundle" "$release/server"
+          bash scripts/build-release.sh "$GITHUB_SHA" "$release/release.tar"
+          tar -xf "$release/release.tar" -C "$release/bundle"
+          rm -- "$release/release.tar"
+
+      - name: Deploy to the isolated runner
+        shell: bash
+        run: |
+          release="$RUNNER_TEMP/deploy-smoke"
+          umask 077
+          password=$(openssl rand -hex 24)
+          printf '::add-mask::%s\n' "$password"
+          printf 'BOOTSTRAP_ADMIN_USERNAME=admin\nBOOTSTRAP_ADMIN_PASSWORD=%s\nDB_PASSWORD=postgres\nSEED_DEMO_DATA=true\n' \
+            "$password" > "$release/server/app.env"
+          bash "$release/bundle/deploy-release.sh" "$release/server" "$SMOKE_PROJECT"
+          test "$(cat "$release/server/current")" = "$GITHUB_SHA"
+
+      - name: Verify the deployed APIs
+        shell: pwsh
+        run: |
+          $prefix = 'BOOTSTRAP_ADMIN_PASSWORD='
+          $line = Get-Content "$env:RUNNER_TEMP/deploy-smoke/server/app.env" |
+            Where-Object { $_.StartsWith($prefix) } | Select-Object -First 1
+          if (!$line) { throw 'Missing test administrator password' }
+          ./scripts/smoke-test.ps1 -AdminPassword $line.Substring($prefix.Length)
+
+      - name: Show Compose logs on failure
+        if: failure()
+        run: |
+          release="$RUNNER_TEMP/deploy-smoke"
+          if [[ -f "$release/server/app.env" ]]; then
+            RELEASE_TAG="$GITHUB_SHA" docker compose -p "$SMOKE_PROJECT" \
+              --env-file "$release/server/app.env" -f "$release/bundle/docker-compose.yml" \
+              -f "$release/bundle/docker-compose.deploy.yml" logs --no-color --tail 120
+          fi
+
+      - name: Remove the isolated stack
+        if: always()
+        run: |
+          release="$RUNNER_TEMP/deploy-smoke"
+          if [[ -f "$release/server/app.env" ]]; then
+            RELEASE_TAG="$GITHUB_SHA" docker compose -p "$SMOKE_PROJECT" \
+              --env-file "$release/server/app.env" -f "$release/bundle/docker-compose.yml" \
+              -f "$release/bundle/docker-compose.deploy.yml" down --volumes
+          fi
